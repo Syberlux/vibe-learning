@@ -86,10 +86,14 @@ a { color: var(--accent); }
 .md p { margin: 0 0 .6em; }
 .md > :last-child { margin-bottom: 0; }
 .md ul, .md ol { margin: 0 0 .6em; padding-left: 1.3em; }
-.md code { font-family: var(--f-mono); font-size: .86em; background: var(--code-bg); padding: .1em .35em; border-radius: 4px; }
+.md code, .md-math, .fm { background: var(--code-bg); border-radius: 4px; }
+.md code { font-family: var(--f-mono); font-size: .86em; padding: .1em .35em; }
 .md :not(pre) > code { overflow-wrap: anywhere; } /* 很长的路径不撑破页面 */
 .md pre { background: var(--code-bg); padding: 10px 12px; border-radius: 8px; overflow-x: auto; font: 14px/1.6 var(--f-mono); }
 .md pre code { background: none; padding: 0; font-size: inherit; }
+.md-math { display: inline-block; max-width: 100%; padding: .1em .35em; line-height: 1.2; }
+.md-math-block { display: block; overflow-x: auto; padding-inline: 12px; }
+.hl .md-math { background: var(--marker); }
 .md strong { font-weight: 650; }
 .md h1, .md h2, .md h3, .md h4 { font-size: 1.05em; margin: .9em 0 .3em; }
 .md table { border-collapse: collapse; display: block; overflow-x: auto; }
@@ -182,6 +186,7 @@ button.trail-i:hover { color: var(--accent); }
 .ask-row:focus-within { border-color: color-mix(in srgb, var(--accent) 55%, var(--rule)); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 12%, transparent); background: var(--sheet); }
 #ask-input { flex: 1; min-width: 0; resize: none; border: 0; background: none; padding: 6px 0; line-height: 1.55; font-size: 15px; max-height: 160px; }
 #ask-input:focus { outline: none; }
+.btn.continue { flex: none; white-space: nowrap; height: 34px; padding: 0 10px; color: var(--accent); }
 .send { flex: none; display: grid; place-items: center; width: 34px; height: 34px; border: 0; border-radius: 50%; padding: 0; background: var(--accent); color: var(--accent-ink); cursor: pointer; transition: background .15s, transform .1s; }
 .send:hover { background: color-mix(in srgb, var(--accent) 85%, var(--ink)); }
 .send:active { transform: scale(.94); }
@@ -458,7 +463,7 @@ small { display: block; font-size: 12.5px; color: var(--ink-3); line-height: 1.5
 .sc-v { font: 12.5px/1 var(--f-mono); color: var(--ink-2); white-space: nowrap; }
 
 /* formula：公式 */
-.fm { overflow-x: auto; font-size: 1.15em; padding: 6px 0; text-align: center; }
+.fm { overflow-x: auto; font-size: 1.15em; padding: 6px 12px; text-align: center; }
 .fm-parts { margin: 0; display: grid; gap: 4px; font-size: 14px; }
 .fm-parts div { display: grid; grid-template-columns: 64px minmax(0, 1fr); gap: 10px; }
 .fm-parts dt { text-align: right; font-family: var(--f-mono); }
@@ -547,7 +552,11 @@ small { display: block; font-size: 12.5px; color: var(--ink-3); line-height: 1.5
   *, *::before, *::after { transition: none !important; animation: none !important; }
 }
 </style>
+<link rel="icon" href="/_ui/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/_ui/app.css">
+<script defer src="/_ui/app-motion.js"></script>
 
+<div class="glass-ambient" aria-hidden="true"><div class="glass-light"></div></div>
 <div class="app" id="app">
   <header class="top">
     <a class="btn home" href="/" title="首页" aria-label="首页"><svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><path d="M4 10.5 12 4l8 6.5V19a1 1 0 0 1-1 1h-4.5v-5.5h-5V20H5a1 1 0 0 1-1-1z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg></a>
@@ -566,6 +575,7 @@ small { display: block; font-size: 12.5px; color: var(--ink-3); line-height: 1.5
         <div class="ask-row">
           <label class="sr" for="ask-input">你的问题</label>
           <textarea id="ask-input" rows="1" placeholder="想到什么就问"></textarea>
+          <button type="button" class="btn continue" id="btn-continue" hidden>继续讲</button>
           <button type="button" class="send stop" id="btn-stop" title="停止回答" aria-label="停止回答" hidden><svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><rect x="5" y="5" width="14" height="14" rx="2.5" fill="currentColor"/></svg></button>
           <button type="submit" class="send" id="btn-send" title="问（Enter）" aria-label="问"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M12 19V5M5.5 11.5 12 5l6.5 6.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
         </div>
@@ -608,13 +618,14 @@ small { display: block; font-size: 12.5px; color: var(--ink-3); line-height: 1.5
 
   const KINDS = { draw: '图', steps: '一步步的图', tree: '组成', web: '关系', flow: '流程', compare: '对比', cause: '因果', analogy: '类比', layers: '分层', instance: '实物', timeline: '历史', scale: '尺度', formula: '公式' };
   const REL = { contains: '包含', partOf: '属于', isa: '是一种', kind: '它的一种', needs: '依赖', usedBy: '被依赖', causes: '导致', because: '起因', contrast: '对比', extends: '延伸', example: '例子' };
+  const backend = __BACKEND_JSON__;
   const ERR = {
-    no_cli: '这台电脑上找不到 claude 命令。装好 Claude Code 后，重新打开学习页。',
-    service_down: '连不上本机服务，它可能关了。点一下 Vibe Learning 图标，或者在 Claude Code 里打 /vibe-learning，再回来问。',
-    rate_limited: 'Claude 现在太忙，或者你的用量到上限了。过一会儿再试。',
-    session_expired: 'Claude Code 没有登录。在终端运行 claude 登录一次，再回来问。',
+    no_cli: backend === 'Codex' ? '找不到 Codex CLI。安装后重新打开学习页。' : '找不到 Claude Code。安装后重新打开学习页。',
+    service_down: '连不上本机服务。请从桌面重新打开 Vibe Learning。',
+    rate_limited: backend + ' 当前繁忙或用量已达上限。请稍后再试。',
+    session_expired: backend === 'Codex' ? '请在 PowerShell 运行 codex login，登录后再问。' : '请在终端运行 claude，登录后再问。',
     prompt_too_large: '这次带的材料太长了。换个更具体的问题试试。',
-    network: '连不上 Claude。先看看终端里的 Claude Code 能不能用；上网要开代理的话，打开代理再问一次。',
+    network: '连不上 ' + backend + '。请检查网络或代理设置，再问一次。',
     upstream_error: '连接中断了。再问一次试试。',
   };
 
@@ -631,10 +642,50 @@ small { display: block; font-size: 12.5px; color: var(--ink-3); line-height: 1.5
       else if (/url\(\s*['"]?(?!#)/i.test(v)) data.keepAttr = false;
     });
   }
+  function markdownMath(tex, displayMode) {
+    if (!window.katex) return '';
+    try {
+      const html = katex.renderToString(tex, { displayMode, throwOnError: true });
+      // 原文用于备注和标记的定位，避免把排版后的符号和无障碍文本重复计入偏移量。
+      return '<span class="md-math' + (displayMode ? ' md-math-block' : '') + '"><span hidden>' + esc(tex) +
+        '</span><span class="md-math-render">' + html + '</span></span>';
+    } catch { return ''; }
+  }
+  if (window.marked) marked.use({
+    extensions: [
+      {
+        name: 'inlineMath', level: 'inline',
+        start(src) { return /\$/.exec(src)?.index; },
+        tokenizer(src) {
+          const match = /^\$(?![\s$])((?:\\[^\n]|[^\\$\n])+?)\$(?![\d$])/.exec(src);
+          if (match && match[1] === match[1].trimEnd()) return { type: 'inlineMath', raw: match[0], tex: match[1] };
+        },
+        renderer(token) { return markdownMath(token.tex, false) || esc(token.raw); },
+      },
+      {
+        name: 'blockMath', level: 'block',
+        start(src) { return /^ {0,3}\$\$/m.exec(src)?.index; },
+        tokenizer(src) {
+          const match = /^ {0,3}\$\$(?!\$)([\s\S]+?)\$\$[ \t]*(?:\n|$)/.exec(src);
+          if (match?.[1].trim()) return { type: 'blockMath', raw: match[0], tex: match[1].trim() };
+        },
+        renderer(token) { return markdownMath(token.tex, true) || '<p>' + esc(token.raw) + '</p>'; },
+      },
+    ],
+    renderer: {
+      codespan({ text }) {
+        // 兼容旧回答中写在反引号里的积分、求和与连乘式。
+        if (/[∫∬∭∮∑∏]/u.test(text) && /[=^₀-₉]/u.test(text)) return markdownMath(text, false) || false;
+        return false;
+      },
+    },
+  });
   function md(src) {
     const text = String(src == null ? '' : src);
     if (window.marked && window.DOMPurify) {
-      try { return DOMPurify.sanitize(marked.parse(text, { breaks: true, gfm: true })); } catch { /* 退回纯文本 */ }
+      try {
+        return DOMPurify.sanitize(marked.parse(text, { breaks: true, gfm: true }), { ADD_TAGS: ['semantics', 'annotation'] });
+      } catch { /* 退回纯文本 */ }
     }
     return text.split(/\n{2,}/).map((p) => '<p>' + esc(p).replace(/\n/g, '<br>') + '</p>').join('');
   }
@@ -645,6 +696,7 @@ small { display: block; font-size: 12.5px; color: var(--ink-3); line-height: 1.5
     db: null,
     qas: [],
     pending: null,
+    continuation: null,
     page: '', // 现在打开的是哪一页：'' 是开头那一页，否则是某条备注
     draft: null, // 刚选中、还没问出去的备注 { t, anchor }
     active: null, // 侧栏里点开的那张备注卡片
@@ -1074,20 +1126,94 @@ small { display: block; font-size: 12.5px; color: var(--ink-3); line-height: 1.5
   }
 
   // ---------- 问 ----------
+  const CONTINUE = '继续讲';
+  const triedContinuations = new Set();
+  let continueTimer;
+
+  function continuationSource() {
+    if (S.page === RT) return null;
+    const latest = pageQAs(S.page).filter((q) => !isLesson(q)).at(-1);
+    return latest && !latest.interrupted && arr(latest.blocks).some((b) => b.t === 'text' || b.t === 'view') ? latest : null;
+  }
+
+  function discardContinuation() {
+    clearTimeout(continueTimer);
+    const next = S.continuation;
+    S.continuation = null;
+    next?.ctl.abort();
+  }
+
+  function canPrefetch(source) {
+    return source && S.sample && !S.pending && !TOPIC.preparing && !$('ask-input').value.trim() &&
+      document.visibilityState === 'visible' && !triedContinuations.has(source.id);
+  }
+
+  function scheduleContinuation() {
+    clearTimeout(continueTimer);
+    const source = continuationSource();
+    const next = S.continuation;
+    if (next && (next.source !== source?.id || next.topic !== TOPIC)) discardContinuation();
+    if (!canPrefetch(source)) return;
+    continueTimer = setTimeout(() => {
+      const current = continuationSource();
+      if (!canPrefetch(current)) return;
+      triedContinuations.add(current.id);
+      const p = answerRequest(CONTINUE, S.page, false);
+      p.source = current.id;
+      p.topic = TOPIC;
+      p.prompt = buildPrompt(p.q, p.t, p.card, p.near);
+      S.continuation = p;
+      p.done = streamReply(p, p.prompt, true);
+      p.done.then(({ error }) => { if (error && S.continuation === p) discardContinuation(); });
+    }, 650);
+  }
+
+  function answerRequest(q, t, card) {
+    const draft = S.draft?.t === t ? S.draft : null;
+    return { q, t, card, anchor: draft?.anchor, retell: draft && !pageQAs(t).length ? draft.retell : null,
+      near: !t && !card ? nearLesson() : null, text: '', status: '', ctl: new AbortController() };
+  }
+
+  function streamReply(p, prompt, preview = false) {
+    return S.sample([{ role: 'user', content: prompt }], {
+      preview,
+      signal: p.ctl.signal,
+      onText: ({ text }) => {
+        p.text = text;
+        p.status = '';
+        // 静默收集增量。接到可见回答后，一帧最多重画一次。
+        if (S.pending === p && !p.frame) {
+          p.frame = requestAnimationFrame(() => { p.frame = 0; if (S.pending === p) renderPending(); });
+        }
+      },
+      onStatus: (status, reset) => {
+        p.status = status;
+        if (reset) { p.text = ''; p.phase = ''; }
+        if (S.pending === p) { if (reset) renderPending(); else renderPendingStatus(); }
+      },
+    }).then(({ text }) => ({ text }), (error) => ({ error }));
+  }
+
   function ready() {
     if (S.sample === undefined) { toast('正在连接本机服务，稍等一下。'); return false; }
-    if (!S.sample) { toast('现在用不了网页里的 Claude。在终端里对 Claude Code 说「打开学习页」，从它打开的页面来问。'); return false; }
+    if (!S.sample) { toast(ERR.service_down); return false; }
     if (S.pending) { toast('上一个问题还在回答，等它答完。'); return false; }
     return true;
   }
   // t：问在哪一页（默认是现在打开的这一页）；card：在侧栏的备注卡片里问
-  async function ask(question, opt) {
-    opt = opt || {};
-    const t = opt.t != null ? opt.t : S.page;
+  async function ask(question, opt = {}) {
+    const t = opt.t ?? S.page;
     question = String(question || '').trim();
     if (!question || !ready()) return;
-    const draft = S.draft && S.draft.t === t ? S.draft : null;
-    const p = { q: question, t, anchor: draft ? draft.anchor : null, retell: draft && !pageQAs(t).length ? draft.retell || null : null, card: !!opt.card, near: !t && !opt.card ? nearLesson() : null, text: '', status: '', started: Date.now(), ctl: new AbortController() };
+    const request = answerRequest(question, t, !!opt.card);
+    const prompt = buildPrompt(question, t, request.card, request.near);
+    const next = S.continuation;
+    const reuse = question === CONTINUE && !request.card && t === S.page && next &&
+      next.source === continuationSource()?.id && next.prompt === prompt;
+    if (reuse) S.continuation = null;
+    discardContinuation();
+    const p = reuse ? next : request;
+    p.started = Date.now();
     S.pending = p;
     if (p.card) { delete S.inputs[t]; S.active = t; } else { $('ask-input').value = ''; autosize(); }
     renderStream(!p.card && !p.near);
@@ -1096,19 +1222,14 @@ small { display: block; font-size: 12.5px; color: var(--ink-3); line-height: 1.5
     renderComposer();
     const tick = setInterval(renderPendingStatus, 1000);
     try {
-      const r = await S.sample([{ role: 'user', content: buildPrompt(question, t, p.card, p.near) }], {
-        signal: p.ctl.signal,
-        onText: ({ text }) => {
-          p.text = text;
-          p.status = ''; // 查完资料开始写了
-          // 每来一小段就重画，一帧最多画一次
-          if (!p.frame) p.frame = requestAnimationFrame(() => { p.frame = 0; if (S.pending === p) renderPending(); });
-        },
-        onStatus: (st, reset) => {
-          p.status = st;
-          if (reset) { p.text = ''; renderPending(); } else renderPendingStatus();
-        },
-      });
+      let r = await (reuse ? p.done : streamReply(p, prompt));
+      if (reuse && (r.error || !r.text?.trim()) && !p.ctl.signal.aborted) {
+        p.text = p.status = p.phase = '';
+        renderPending();
+        r = await streamReply(p, prompt);
+      }
+      if (p.ctl.signal.aborted) throw { code: 'cancelled' };
+      if (r.error) throw r.error;
       const objs = parseObjects(r.text);
       await settle(p, toBlocks(objs, objs.length ? '' : r.text));
     } catch (e) {
@@ -1342,6 +1463,8 @@ small { display: block; font-size: 12.5px; color: var(--ink-3); line-height: 1.5
     box.scrollTop = scroll || atBottom ? box.scrollHeight : top;
     renderCrumbs();
     markPart();
+    renderComposer();
+    scheduleContinuation();
   }
   function renderPending() {
     const el = $('pending');
@@ -1719,9 +1842,13 @@ small { display: block; font-size: 12.5px; color: var(--ink-3); line-height: 1.5
     $('btn-send').hidden = busy;
     $('btn-stop').hidden = !busy;
     $('ask-input').disabled = off;
+    const continued = $('btn-continue');
+    const typed = $('ask-input').value.trim();
+    continued.hidden = busy || !continuationSource();
+    continued.disabled = off || !!typed && typed !== CONTINUE;
     // 这里只放状态（连接中、连不上、正在回答），不放操作说明
     $('ask-status').textContent = S.sample === undefined ? '正在连接本机服务…'
-      : off ? '没连上本机服务，只能看，不能问。在终端里对 Claude Code 说「打开学习页」。'
+      : off ? ERR.service_down
       : busy ? '回答中 · ' + statusText()
       : '';
     $('ask-status').hidden = !$('ask-status').textContent;
@@ -1757,11 +1884,26 @@ small { display: block; font-size: 12.5px; color: var(--ink-3); line-height: 1.5
   const answerOf = (qa) => document.querySelector('#main .qa[data-qa="' + CSS.escape(qa.id) + '"] .a');
   const questionOf = (qa) => document.querySelector('#main .qa[data-qa="' + CSS.escape(qa.id) + '"] .q');
   const marksKey = (w) => (w === 'q' ? 'qmarks' : 'marks');
-  function textOffset(root, node, off) {
+  function annotationWalker(root) {
+    return document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
+      acceptNode: (n) => n.parentElement?.closest('.md-math-render') ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT,
+    });
+  }
+  function annotationText(root) {
+    if (!root.querySelector('.md-math')) return root.textContent;
+    const walker = annotationWalker(root);
+    let text = '';
+    for (let n = walker.nextNode(); n; n = walker.nextNode()) text += n.data;
+    return text;
+  }
+  function textOffset(root, node, off, end) {
     const r = document.createRange();
     r.setStart(root, 0);
-    r.setEnd(node, off);
-    return r.toString().length;
+    const math = (node.nodeType === Node.ELEMENT_NODE ? node : node.parentElement)?.closest('.md-math');
+    if (!math) r.setEnd(node, off);
+    else if (end) r.setEndAfter(math);
+    else r.setEndBefore(math);
+    return root.querySelector('.md-math') ? annotationText(r.cloneContents()).length : r.toString().length;
   }
   function locate(full, m) {
     let a = m.start;
@@ -1774,7 +1916,7 @@ small { display: block; font-size: 12.5px; color: var(--ink-3); line-height: 1.5
     return [a, b];
   }
   function wrapRange(root, start, end, make) {
-    const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    const w = annotationWalker(root);
     const nodes = [];
     for (let n = w.nextNode(); n; n = w.nextNode()) nodes.push(n);
     let pos = 0;
@@ -1784,6 +1926,13 @@ small { display: block; font-size: 12.5px; color: var(--ink-3); line-height: 1.5
       const b = Math.min(end, pos + len) - pos;
       pos += len;
       if (b <= a || !n.data.slice(a, b).trim()) continue;
+      const math = n.parentElement?.closest('.md-math');
+      if (math) {
+        const m = make(false);
+        math.before(m);
+        m.appendChild(math);
+        continue;
+      }
       let t = n;
       if (a > 0) t = t.splitText(a);
       if (b - a < t.data.length) t.splitText(b - a);
@@ -1797,7 +1946,7 @@ small { display: block; font-size: 12.5px; color: var(--ink-3); line-height: 1.5
       const root = w === 'q' ? questionOf(qa) : answerOf(qa);
       const list = arr(qa[marksKey(w)]);
       if (!root || !list.length) continue;
-      const full = root.textContent;
+      const full = annotationText(root);
       list.forEach((m, i) => {
         const r = locate(full, m);
         if (r) wrapRange(root, r[0], r[1], (svg) => { const el = svg ? document.createElementNS(SVG_NS, 'tspan') : document.createElement('mark'); el.setAttribute('class', 'hl'); el.dataset.m = i; el.dataset.in = w; return el; });
@@ -1807,7 +1956,7 @@ small { display: block; font-size: 12.5px; color: var(--ink-3); line-height: 1.5
   function applyAnchors(qa) {
     const root = answerOf(qa);
     if (!root) return;
-    const full = root.textContent;
+    const full = annotationText(root);
     for (const n of notesOn(qa.id)) {
       const r = locate(full, n.anchor);
       if (r) wrapRange(root, r[0], r[1], (svg) => { const el = svg ? document.createElementNS(SVG_NS, 'tspan') : document.createElement('span'); el.setAttribute('class', 'cm' + (S.active === n.t ? ' on' : '')); el.dataset.t = n.t; if (colorOf(n.t)) el.dataset.tag = colorOf(n.t); return el; });
@@ -1822,11 +1971,11 @@ small { display: block; font-size: 12.5px; color: var(--ink-3); line-height: 1.5
     if (!root || root !== at(r.endContainer)) return null;
     const qa = qaById(root.closest('.qa').dataset.qa);
     if (!sel.toString().trim() || !qa) return null;
-    return { qa, in: root.classList.contains('q') ? 'q' : 'a', start: textOffset(root, r.startContainer, r.startOffset), end: textOffset(root, r.endContainer, r.endOffset), full: root.textContent, rect: r.getBoundingClientRect() };
+    return { qa, in: root.classList.contains('q') ? 'q' : 'a', start: textOffset(root, r.startContainer, r.startOffset, false), end: textOffset(root, r.endContainer, r.endOffset, true), full: annotationText(root), rect: r.getBoundingClientRect() };
   }
   function showBar(info, rect) {
     SB = info;
-    bar.innerHTML = (info.in === 'q' ? '' : '<button type="button" data-sb="note">问 Claude</button>') + (info.mark != null ? '<button type="button" data-sb="unmark">取消标记</button>' : '<button type="button" data-sb="mark">标记</button>');
+    bar.innerHTML = (info.in === 'q' ? '' : '<button type="button" data-sb="note">问 ' + backend + '</button>') + (info.mark != null ? '<button type="button" data-sb="unmark">取消标记</button>' : '<button type="button" data-sb="mark">标记</button>');
     bar.hidden = false;
     const w = bar.offsetWidth;
     const h = bar.offsetHeight;
@@ -2143,7 +2292,7 @@ small { display: block; font-size: 12.5px; color: var(--ink-3); line-height: 1.5
       const w = mk.dataset.in === 'q' ? 'q' : 'a';
       const i = +mk.dataset.m;
       const m = qa && arr(qa[marksKey(w)])[i];
-      if (m) showBar({ qa, in: w, mark: i, start: m.start, end: m.end, full: (w === 'q' ? questionOf(qa) : answerOf(qa)).textContent }, mk.getBoundingClientRect());
+      if (m) showBar({ qa, in: w, mark: i, start: m.start, end: m.end, full: annotationText(w === 'q' ? questionOf(qa) : answerOf(qa)) }, mk.getBoundingClientRect());
       return;
     }
     if (x.closest('#stream')) { if (!dropDraft()) activate(null); }
@@ -2158,13 +2307,29 @@ small { display: block; font-size: 12.5px; color: var(--ink-3); line-height: 1.5
     if (!e.target.classList.contains('card-input')) return;
     S.inputs[e.target.dataset.t] = e.target.value;
     fit(e.target, 120);
+    if (!e.isComposing) discardOnOtherInput(e.target.value);
   });
   $('ask-form').addEventListener('submit', (e) => { e.preventDefault(); ask($('ask-input').value); });
   $('ask-input').addEventListener('keydown', (e) => {
     if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); ask($('ask-input').value); }
   });
-  $('ask-input').addEventListener('input', autosize);
+  function discardOnOtherInput(value) {
+    const typed = value.trim();
+    if (typed && !CONTINUE.startsWith(typed)) discardContinuation();
+  }
+  function composerInput(e) {
+    autosize();
+    if (e.isComposing) return;
+    discardOnOtherInput(e.target.value);
+    renderComposer();
+    scheduleContinuation();
+  }
+  $('ask-input').addEventListener('input', composerInput);
+  $('ask-input').addEventListener('compositionend', composerInput);
+  $('btn-continue').addEventListener('click', () => ask(CONTINUE));
   $('btn-stop').addEventListener('click', () => { if (S.pending) S.pending.ctl.abort(); });
+  document.addEventListener('visibilitychange', scheduleContinuation);
+  window.addEventListener('pagehide', discardContinuation);
   $('btn-map').addEventListener('click', openMap);
   // 返回：开着地图就先关上地图；不然退回上一步
   $('btn-back').addEventListener('click', goBack);
@@ -2264,7 +2429,7 @@ small { display: block; font-size: 12.5px; color: var(--ink-3); line-height: 1.5
       let end = null;
       let r;
       try {
-        r = await fetch('api/ask', Object.assign(body('POST', { turns }), { signal: opts.signal }));
+        r = await fetch('api/ask', Object.assign(body('POST', { turns, preview: opts.preview || undefined }), { signal: opts.signal }));
       } catch { throw fail(aborted() ? 'cancelled' : 'service_down', { text }); }
       if (!r.ok || !r.body) throw fail('upstream_error', { text });
       const reader = r.body.getReader();

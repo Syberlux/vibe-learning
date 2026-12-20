@@ -1,0 +1,175 @@
+:root {
+  --mist: #eef0f7;
+  --mist-blue: #b6c6e8ad;
+  --mist-pink: #e0b9ce90;
+  --mist-lilac: #c9c6e289;
+  --glass: rgba(255, 255, 255, .72);
+  --glass-solid: rgba(255, 255, 255, .86);
+  --glass-edge: rgba(255, 255, 255, .88);
+  --glass-shadow: 0 2px 4px #3039501c, 0 10px 26px #414d761a;
+  --glass-bevel: inset 0 1px 1px #fffffff2, inset 0 -1px 2px #59658120;
+  --glass-raised: 0 3px 5px #30395025, 0 13px 30px #414d7626;
+  --window-shadow: 0 1px 3px #23273736, 0 3px 7px #23273748;
+  --glass-ease: cubic-bezier(.2, .75, .27, 1);
+  --accent: #4861aa;
+  --accent-soft: #e4e9f5;
+  --ink-3: #626b7d;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --mist: #191e29;
+    --mist-blue: #40557780;
+    --mist-pink: #7351686b;
+    --mist-lilac: #51486e80;
+    --glass: rgba(33, 39, 54, .76);
+    --glass-solid: rgba(30, 36, 49, .88);
+    --glass-edge: rgba(217, 224, 255, .13);
+    --glass-shadow: 0 2px 4px #080b1250, 0 10px 26px #080b124d;
+    --glass-bevel: inset 0 1px 1px #d9e0ff28, inset 0 -1px 2px #080b1266;
+    --glass-raised: 0 3px 5px #080b1266, 0 13px 30px #080b1266;
+    --window-shadow: 0 1px 3px #080b1260, 0 3px 7px #080b1280;
+    --accent: #a6b5ef;
+    --accent-soft: #2b3551;
+    --ink-3: #a3aabd;
+  }
+}
+
+body { isolation: isolate; background: var(--mist); }
+.glass-ambient { position: fixed; inset: 0; z-index: -1; overflow: hidden; pointer-events: none; }
+.glass-light {
+  position: absolute;
+  inset: -12%;
+  transform: perspective(1400px) rotateX(var(--pitch, 0deg)) rotateY(var(--yaw, 0deg));
+  transition: transform .48s var(--glass-ease);
+}
+.glass-light::before, .glass-light::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  animation: drift 24s ease-in-out infinite alternate;
+}
+.glass-light::before {
+  background: radial-gradient(ellipse at 20% 17%, var(--mist-blue), transparent 53%),
+    radial-gradient(ellipse at 84% 31%, var(--mist-pink), transparent 48%);
+}
+.glass-light::after {
+  background: radial-gradient(ellipse at 73% 88%, var(--mist-lilac), transparent 51%),
+    radial-gradient(ellipse at 10% 82%, var(--mist-pink), transparent 37%);
+  animation-duration: 32s;
+  animation-direction: alternate-reverse;
+}
+.glass-ambient::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(circle, rgba(101, 111, 145, .14) .5px, transparent .85px) 0 0 / 5px 5px;
+  opacity: .33;
+}
+@keyframes drift {
+  from { transform: translate3d(-3%, -1%, 0) scale(1.02); }
+  to { transform: translate3d(4%, 3%, 0) scale(1.12); }
+}
+
+:is(.home .ask-row, .proj, .model, .top, .composer, .a, .card:not([data-tag])) {
+  background: var(--glass);
+  border-color: var(--glass-edge);
+  box-shadow: var(--glass-bevel), var(--glass-shadow);
+  backdrop-filter: blur(18px) saturate(112%);
+}
+:is(.top, .composer, .a) { background: var(--glass-solid); }
+:is(.top, .composer) { box-shadow: 0 0 18px #414d7610; }
+.top .btn:not(.primary), .starters button { background: var(--glass); border-color: var(--glass-edge); }
+.composer .ask-row { background: color-mix(in srgb, var(--code-bg) 86%, transparent); }
+.a { border-radius: 22px; }
+.card:hover { border-color: color-mix(in srgb, var(--accent) 45%, var(--glass-edge)); }
+.card.on { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent), var(--glass-shadow); }
+
+.home { padding-top: calc(clamp(64px, 15vh, 150px) / var(--z)); }
+.home.has-list { padding-top: calc(clamp(52px, 12vh, 120px) / var(--z)); }
+.home.course-view { padding-top: calc(7vh / var(--z)); }
+#home-title {
+  margin-bottom: 30px;
+  font: 650 clamp(34px, 5.2vw, 58px)/1.05 "Segoe UI Variable Display", "Segoe UI", var(--f-body);
+  letter-spacing: -.045em;
+}
+.home .ask-row {
+  padding: 11px 11px 11px 20px;
+  border-radius: 28px;
+  background: linear-gradient(115deg, var(--glass-solid), var(--glass));
+  transform: perspective(1050px) rotateX(calc(var(--pitch, 0deg) * .65)) rotateY(calc(var(--yaw, 0deg) * .65));
+  transition: transform .46s var(--glass-ease), border-color .16s, box-shadow .16s;
+}
+.home .ask-row:focus-within {
+  border-color: color-mix(in srgb, var(--accent) 23%, var(--glass-edge));
+  box-shadow: var(--glass-bevel), 0 0 0 2px color-mix(in srgb, var(--accent) 9%, transparent), var(--glass-raised);
+}
+.home .list-h { margin-top: 40px; }
+.home :is(.proj, .model) { border-radius: 22px; }
+.home :is(.proj, .model):hover { box-shadow: var(--glass-bevel), var(--glass-raised); }
+.home :is(.pw, .list > .proj, .model) {
+  transform: perspective(900px) rotateX(var(--pitch, 0deg)) rotateY(var(--yaw, 0deg));
+  transition: transform .38s var(--glass-ease), scale .18s var(--glass-ease),
+    translate .18s var(--glass-ease), border-color .18s, box-shadow .18s;
+}
+.home .pdel { background: var(--glass-solid); border-radius: 6px; }
+
+.vibe-desktop { --window-gutter: 8px; --window-radius: 24px; background: transparent; }
+.vibe-desktop::before, .vibe-desktop::after {
+  content: '';
+  position: fixed;
+  inset: var(--window-gutter);
+  border-radius: var(--window-radius);
+  pointer-events: none;
+}
+.vibe-desktop::before { box-shadow: var(--window-shadow); }
+.vibe-desktop::after { z-index: 100; border: 1px solid var(--glass-edge); box-shadow: var(--glass-bevel); }
+.vibe-desktop body {
+  position: fixed;
+  inset: var(--window-gutter);
+  height: auto;
+  min-height: 0;
+  background: transparent;
+  clip-path: inset(0 round var(--window-radius));
+}
+.vibe-desktop body:has(main.home) { overflow: auto; }
+.vibe-desktop .glass-ambient { background: color-mix(in srgb, var(--mist) 56%, transparent); }
+.vibe-desktop .glass-light { opacity: .68; }
+.vibe-desktop .top { padding-right: 130px; app-region: drag; }
+.vibe-desktop .top :is(a, button) { app-region: no-drag; }
+.desktop-drag { position: fixed; inset: var(--window-gutter) var(--window-gutter) auto; height: 44px; z-index: 2; app-region: drag; }
+.vibe-desktop:has(.top) .desktop-drag { display: none; }
+.desktop-controls { position: fixed; top: calc(var(--window-gutter) + 9px); right: calc(var(--window-gutter) + 11px); z-index: 80; display: flex; gap: 4px; app-region: no-drag; }
+.desktop-controls button {
+  display: grid; place-items: center;
+  width: 32px; height: 32px; padding: 0;
+  border: 1px solid transparent; border-radius: 9px;
+  color: var(--ink); background: transparent; cursor: pointer;
+}
+.desktop-controls button:hover { border-color: var(--glass-edge); background: var(--glass); box-shadow: var(--glass-bevel), var(--glass-shadow); }
+.desktop-controls [data-window="close"]:hover { color: var(--r-contrast); background: color-mix(in srgb, var(--r-contrast) 15%, var(--glass)); }
+.desktop-controls span { width: 12px; height: 12px; position: relative; }
+.desktop-controls span::before, .desktop-controls span::after { content: ''; position: absolute; }
+[data-window="minimize"] span::before { inset: 8px 0 auto; height: 1.5px; background: currentColor; }
+[data-window="maximize"] span::before { inset: 1px; border: 1.5px solid currentColor; border-radius: 1.5px; }
+[data-window="maximize"][data-restored] span::before { inset: 3px 2px 0 0; }
+[data-window="maximize"][data-restored] span::after { inset: 0 0 3px 3px; border: solid currentColor; border-width: 1.5px 1.5px 0 0; border-radius: 0 1.5px 0 0; }
+[data-window="close"] span::before, [data-window="close"] span::after { inset: 5px -1px auto; height: 1.5px; background: currentColor; }
+[data-window="close"] span::before { rotate: 45deg; }
+[data-window="close"] span::after { rotate: -45deg; }
+
+:is(button, a.btn, .proj, .model, a.back):not(:disabled) {
+  transition: translate .18s var(--glass-ease), scale .18s var(--glass-ease),
+    transform .18s var(--glass-ease), background-color .18s, border-color .18s, box-shadow .18s, color .18s, opacity .15s;
+}
+@media (hover: hover) and (pointer: fine) {
+  :is(button, a.btn, a.back):not(:disabled):hover { translate: 0 -1px; }
+  :is(.btn, .send, .ico, .starters button):not(:disabled):hover { box-shadow: 0 4px 12px #47547a26; }
+}
+:is(button, a.btn, .proj, .model, a.back):not(:disabled):active { translate: 0 1px; scale: .96; }
+
+@media (prefers-reduced-motion: reduce) {
+  .glass-light, .home :is(.ask-row, .pw, .list > .proj, .model) { transform: none; transition: none; }
+  .glass-light::before, .glass-light::after { animation: none; }
+  :is(button, a.btn, .proj, .model, a.back):not(:disabled) { translate: none !important; scale: none !important; transform: none !important; transition: none; }
+}

@@ -13,6 +13,7 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 import { renderTopic, checkTopic, HERE } from './render.mjs';
+import { findBrowser } from './browser.mjs';
 
 const dir = path.resolve(process.argv[2] ?? '.');
 const lint = checkTopic(dir);
@@ -22,15 +23,13 @@ if (lint.errors.length) {
   process.exit(1);
 }
 // 页面从本机服务的 /_vendor/ 取开源库；这里用 file:// 打开，换成 vendor/ 的文件地址
-const pageHtml = renderTopic(dir).replaceAll('"/_vendor/', '"' + pathToFileURL(path.join(HERE, 'vendor')).href + '/');
-const chrome = process.env.CHROME || [
-  '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
-  '/Applications/Chromium.app/Contents/MacOS/Chromium',
-  '/usr/bin/google-chrome',
-  '/usr/bin/chromium',
-].find((p) => fs.existsSync(p));
+const pageHtml = renderTopic(dir)
+  .replaceAll('"/_vendor/', '"' + pathToFileURL(path.join(HERE, 'vendor')).href + '/')
+  .replaceAll('"/_ui/icon.svg"', '"' + pathToFileURL(path.join(HERE, 'mac', 'icon.svg')).href + '"')
+  .replaceAll('"/_ui/', '"' + pathToFileURL(path.join(HERE, 'ui')).href + '/');
+const chrome = findBrowser();
 if (!chrome) {
-  console.error('找不到 Chrome。装好 Chrome，或者用环境变量 CHROME 指定路径。');
+  console.error('找不到 Chrome 或 Edge。可用环境变量 CHROME 指定浏览器路径。');
   process.exit(1);
 }
 
@@ -66,6 +65,11 @@ const fixture = {
     { t: 'view', kind: 'steps', title: '边讲边画', alt: '三页，话在图里', steps: [{ say: '第一页的话' }, { say: '第二页的话' }, { say: '第三页的话' }], svg: '<svg viewBox="0 0 600 120"><g data-say="1"><text x="20" y="30">第一页的话</text></g><g data-step="2"><rect x="300" y="40" width="120" height="30" rx="6" style="fill:var(--accent-soft)"/></g><g data-say="2"><text x="20" y="60">第二页的话</text></g><g data-say="3"><text x="20" y="90">第三页的话</text></g></svg>' },
     { t: 'img', items: [{ src: 'media/样例.jpg', caption: '一张截图的说明，长一点看看换行' }, { src: 'media/样例二.jpg', caption: '第二张' }] },
     { t: 'fold', kind: 'quiz', title: 'Q1　一道自测题，题目比较长，看看折起来的时候怎么换行', md: '答案。' },
+    { t: 'text', md: [
+      '行内公式 $a_{n+1} < b_n$，旧公式 `G(s) = ∫₀^∞ g(t)e⁻ˢᵗ dt` 后面可以标记。',
+      '', '$$', String.raw`\frac{1}{s^2+1}`, '$$', '',
+      '代码 `g(t)` 和价格 $5 或 $10。', '', '```js', 'const literal = "$x$";', '```',
+    ].join('\n') },
   ],
 };
 // 两条备注：一条从样例回答的开头长出来、里面追问过一次；另一条是备注的备注
@@ -92,6 +96,15 @@ window.__VL_DATA = ${JSON.stringify(DATA).replace(/</g, '\\u003c')};
 window.__VL_ERRORS = [];
 window.__VL_COURSE = ${JSON.stringify(!!readJson(path.join(dir, 'topic.json'))?.course)};
 window.__VL_PARTS = ${JSON.stringify([...new Set(qas.filter((q) => q.lesson && typeof q.lesson === 'object').sort((x, y) => String(x.at).localeCompare(String(y.at))).map((q) => q.lesson.part))])};
+if (new URLSearchParams(location.search).has('desktop-check')) {
+  window.__VL_WINDOW_ACTIONS = [];
+  window.vibeDesktop = {
+    state: async () => false,
+    minimize: async () => { window.__VL_WINDOW_ACTIONS.push('minimize'); },
+    maximize: async () => { window.__VL_WINDOW_ACTIONS.push('maximize'); return true; },
+    close: async () => { window.__VL_WINDOW_ACTIONS.push('close'); },
+  };
+}
 window.addEventListener('error', (e) => window.__VL_ERRORS.push(String(e.message || e)));
 </script>`;
 const runner = `<script>
@@ -201,6 +214,60 @@ const runner = `<script>
   };
   const steps = [
     () => checkStream(),
+    () => {
+      const next = document.getElementById('btn-continue');
+      if (!next || next.textContent.trim() !== '继续讲' || !next.disabled || next.form?.id !== 'ask-form') {
+        out.push({ where: '继续讲', kind: '输入框旁缺少离线时停用的快捷按钮', detail: '' });
+      }
+    },
+    () => {
+      if (!window.__VL_WINDOW_ACTIONS) return;
+      const controls = [...document.querySelectorAll('.desktop-controls button')];
+      if (controls.length !== 3 || getComputedStyle(document.body).backgroundColor !== 'rgba(0, 0, 0, 0)') {
+        out.push({ where: '窗口', kind: '窗口控件或透明底层缺失', detail: '' });
+      }
+      if (!getComputedStyle(document.body).clipPath.includes('round') || getComputedStyle(document.documentElement, '::before').boxShadow === 'none') {
+        out.push({ where: '窗口', kind: '窗口圆角或外部阴影缺失', detail: '' });
+      }
+      controls.forEach((button) => button.click());
+    },
+    () => {
+      if (!window.__VL_WINDOW_ACTIONS) return;
+      if (window.__VL_WINDOW_ACTIONS.join(',') !== 'minimize,maximize,close' ||
+          document.querySelector('[data-window="maximize"]')?.getAttribute('aria-label') !== '还原窗口') {
+        out.push({ where: '窗口', kind: '窗口控件动作错误', detail: '' });
+      }
+    },
+    () => {
+      const ambient = document.querySelector('.glass-light');
+      if (!ambient || getComputedStyle(sample()).backdropFilter === 'none' || !getComputedStyle(sample()).backdropFilter) {
+        out.push({ where: '界面', kind: '背景光层或毛玻璃样式未加载', detail: '' });
+      }
+      window.dispatchEvent(new PointerEvent('pointermove', { pointerType: 'mouse', clientX: innerWidth * .85, clientY: innerHeight * .3 }));
+    },
+    () => {
+      const canTilt = matchMedia('(prefers-reduced-motion: no-preference) and (pointer: fine)').matches;
+      const ambient = document.querySelector('.glass-light');
+      if (canTilt && ambient && !(parseFloat(ambient.style.getPropertyValue('--yaw')) > 0)) {
+        out.push({ where: '界面', kind: '背景没有跟随鼠标微微转动', detail: '' });
+      }
+      window.dispatchEvent(new Event('blur'));
+      if (ambient && parseFloat(ambient.style.getPropertyValue('--yaw')) !== 0) {
+        out.push({ where: '界面', kind: '窗口失焦后背景没有回正', detail: '' });
+      }
+    },
+    () => {
+      const math = [...sample().querySelectorAll('.a-text')].at(-1);
+      const equations = [...math.querySelectorAll('.katex-mathml math')];
+      if (equations.length !== 3 || !equations[0]?.querySelector('msub') ||
+          !equations[1]?.querySelector('msubsup') || !equations[1]?.querySelector('msup') ||
+          !equations[2]?.querySelector('mfrac') || !equations[2]?.closest('.katex-display')) {
+        out.push({ where: '公式', kind: '行内公式、旧积分式或独立公式排版错误', detail: String(equations.length) + ' 个公式' });
+      }
+      if (math.querySelector('p code')?.textContent !== 'g(t)' || math.querySelector('pre code')?.textContent.trim() !== 'const literal = "$x$";' || !math.textContent.includes('$5 或 $10')) {
+        out.push({ where: '公式', kind: '代码或价格的显示变了', detail: '' });
+      }
+    },
     () => {
       // 一张图分几页亮出来：只有一张图；第一页只有底子，翻一页多一样，只在第 2 页的那圈到第 3 页藏起来；最后停在第 2 页，看重画后还在不在
       const st = layer();
@@ -669,6 +736,24 @@ const runner = `<script>
       if (!document.querySelector('#main .qa[data-qa="zz-check"]')) out.push({ where: '删除备注', kind: '删了备注，原来的回答也不见了', detail: '' });
       checkStream('删除备注以后');
     },
+    () => {
+      const block = [...sample().querySelectorAll('.a-text')].at(-1);
+      const source = 'G(s) = ∫₀^∞ g(t)e⁻ˢᵗ dt';
+      const formula = [...block.querySelectorAll('.md-math')].find((el) => el.firstElementChild.textContent === source);
+      if (!formula) return;
+      const visualText = document.createTreeWalker(formula.querySelector('.katex-html'), NodeFilter.SHOW_TEXT).nextNode();
+      const after = formula.nextSibling;
+      select(visualText, 0, after, after.length);
+    },
+    () => {
+      const button = document.querySelector('#selbar:not([hidden]) [data-sb="mark"]');
+      if (button) button.click();
+      const block = [...sample().querySelectorAll('.a-text')].at(-1);
+      const marks = [...block.querySelectorAll('mark.hl')];
+      if (!marks.some((m) => m.querySelector('.katex')) || !marks.some((m) => m.textContent === ' 后面可以标记。')) {
+        out.push({ where: '公式', kind: '选中的公式和后文没有一起标记', detail: '' });
+      }
+    },
   ];
   let i = 0;
   function next() {
@@ -689,14 +774,17 @@ const runner = `<script>
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'vl-check-'));
 const file = path.join(tmp, 'index.html');
-fs.writeFileSync(file, pageHtml.replace('<div class="app"', probe + '\n<div class="app"').replace(/<\/html>\s*$/, runner + '\n</html>\n'));
+fs.writeFileSync(file, pageHtml.replace('<div class="app"', () => probe + '\n<div class="app"').replace(/<\/html>\s*$/, () => runner + '\n</html>\n'));
 
 let total = 0;
-for (const [label, size] of [['宽屏', '1500,900'], ['中等窗口', '1143,1000'], ['大屏', '2048,1100'], ['手机', '390,844']]) {
+for (const [label, size] of [['宽屏', '1500,900'], ['中等窗口', '1143,1000'], ['大屏', '2048,1100'], ['手机', '390,844'], ['桌面窗口', '1280,880']]) {
   let dom = '';
   try {
-    dom = execFileSync(chrome, ['--headless=new', '--disable-gpu', '--no-first-run', '--no-default-browser-check', `--window-size=${size}`, '--virtual-time-budget=20000', '--dump-dom', 'file://' + file],
-      { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, stdio: ['ignore', 'pipe', 'ignore'], timeout: 120000 });
+    const url = pathToFileURL(file);
+    if (label === '桌面窗口') url.searchParams.set('desktop-check', '1');
+    dom = execFileSync(chrome, ['--headless=new', '--disable-gpu', '--no-first-run', '--no-default-browser-check',
+      `--user-data-dir=${path.join(tmp, 'browser')}`, `--window-size=${size}`, '--virtual-time-budget=30000', '--dump-dom', url.href],
+      { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, stdio: ['ignore', 'pipe', 'ignore'], timeout: 120000, windowsHide: true });
   } catch (e) {
     console.error(`${label}：Chrome 没跑完（${e.message.split('\n')[0]}）`);
     total++;

@@ -1,14 +1,12 @@
 #!/usr/bin/env node
 // Vibe Learning：在本机打开学习页。一个只给这台电脑用的小服务。
 // 用法：
-//   node serve.mjs [项目]     服务没在跑就先在后台启动，再用浏览器打开首页（写了项目就打开那个项目）
+//   node serve.mjs [项目]     服务没在跑就先在后台启动，再打开首页（写了项目就打开那个项目）
 //   node serve.mjs stop       关掉服务
 //   node serve.mjs run        在前台运行（看日志、调试用）
 // 每个学习项目在数据目录下的 <项目>/ 里：topic.json 是项目本身，data/qa/ 是问答（一问一个 JSON 文件），
 // files/ 是页面上的 AI 存下的资料。
-// 页面里提问，走这台电脑上 Claude Code 的登录（claude -p），花的是它的额度。
-// 它能上网查；只读得到这个项目的文件夹和 topic.json 里 sources 写的路径（数据目录的 settings.json 里
-// readAnywhere 为 true 时，整台电脑都读得到）；只能往这个项目的 files/ 里写，不能运行命令。
+// Windows 使用本机的 Codex 登录，macOS 保留 Claude Code。
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -17,9 +15,11 @@ import readline from 'node:readline';
 import { spawn, execFile } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { HERE, SLUG, embed, renderTopic, codeRev, listTopics, listModels } from './render.mjs';
+import { startCodex } from './codex-agent.mjs';
+import { openDesktop } from './windows/launch.mjs';
 
 // 数据目录和端口：环境变量 VIBE_LEARNING_HOME、VIBE_LEARNING_PORT 可以换（VISUAL_LEARNING_* 是旧名字，也认）
-const ROOT = process.env.VIBE_LEARNING_HOME || process.env.VISUAL_LEARNING_HOME || path.join(os.homedir(), '.vibe-learning');
+const ROOT = path.resolve(process.env.VIBE_LEARNING_HOME || process.env.VISUAL_LEARNING_HOME || path.join(os.homedir(), '.vibe-learning'));
 const PORT = Number(process.env.VIBE_LEARNING_PORT || process.env.VISUAL_LEARNING_PORT) || 4178;
 const HOST = '127.0.0.1';
 const BASE = `http://${HOST}:${PORT}`;
@@ -30,7 +30,10 @@ const APP = 'vibe-learning';
 // 旧版本的服务也认，好把它换掉
 const OLD_APPS = ['visual-learning'];
 // 服务自己的代码改过，打开时就重启服务
-const CODE = String(Math.max(...['serve.mjs', 'render.mjs'].map((f) => fs.statSync(path.join(HERE, f)).mtimeMs)));
+const CODE = String(Math.max(...['serve.mjs', 'render.mjs', 'codex-agent.mjs', 'codex-files.mjs', 'windows/launch.mjs']
+  .map((f) => fs.statSync(path.join(HERE, f)).mtimeMs)));
+const USE_CODEX = process.platform === 'win32';
+const RUNS = new Map();
 
 const COLS = ['qa'];
 const ID = /^[A-Za-z0-9_-]{1,80}$/;
@@ -73,7 +76,11 @@ async function open(slug) {
   if (!st) {
     fs.mkdirSync(ROOT, { recursive: true });
     const log = fs.openSync(LOG_FILE, 'a');
-    spawn(process.execPath, [SELF, 'run'], { detached: true, stdio: ['ignore', log, log] }).unref();
+    try {
+      const child = spawn(process.execPath, [SELF, 'run'], { detached: true, windowsHide: true, stdio: ['ignore', log, log] });
+      child.on('error', (e) => console.error(e.message));
+      child.unref();
+    } finally { fs.closeSync(log); }
     for (let i = 0; i < 50 && !st; i++) {
       await sleep(100);
       st = await status();
@@ -84,7 +91,11 @@ async function open(slug) {
     }
   }
   const url = BASE + '/' + (slug ? slug + '/' : '');
-  execFile(process.platform === 'darwin' ? 'open' : 'xdg-open', [url], () => {});
+  if (!process.env.VIBE_LEARNING_NO_OPEN) {
+    const failed = (e) => { if (e) console.error(e.message + '\n可在浏览器打开 ' + url); };
+    if (USE_CODEX) openDesktop(url, ROOT, failed);
+    else execFile(process.platform === 'darwin' ? 'open' : 'xdg-open', [url], failed);
+  }
   console.log(`Vibe Learning：${url}`);
 }
 
@@ -94,7 +105,11 @@ async function stop(quiet) {
     if (!quiet) console.log('服务没在运行。');
     return;
   }
-  try { process.kill(st.pid); } catch { /* 已经退出 */ }
+  try {
+    if (st.gracefulStop) {
+      await fetch(BASE + '/__vl/stop', { method: 'POST', headers: { Origin: BASE, 'Content-Type': 'application/json' }, signal: AbortSignal.timeout(1000) });
+    } else process.kill(st.pid);
+  } catch { /* 已经退出 */ }
   for (let i = 0; i < 30 && (await status()); i++) await sleep(100);
   if (!quiet) console.log('服务已关闭。');
 }
@@ -102,6 +117,14 @@ async function stop(quiet) {
 // ---------- 服务 ----------
 function serve() {
   const server = http.createServer((req, res) => {
+    if (req.url === '/__vl/stop' && req.method === 'POST' && req.headers.host === `${HOST}:${PORT}` && req.headers.origin === BASE && req.headers['content-type'] === 'application/json') {
+      for (const runs of RUNS.values()) for (const run of runs) run.kill();
+      json(res, 200, { ok: true });
+      server.close(() => process.exit(0));
+      server.closeIdleConnections?.();
+      setTimeout(() => process.exit(0), 1000).unref();
+      return;
+    }
     handle(req, res).catch((e) => {
       console.error(new Date().toISOString(), e);
       if (!res.headersSent) json(res, 500, { error: 'server' });
@@ -123,9 +146,10 @@ async function handle(req, res) {
     if (req.method !== 'DELETE' && !String(req.headers['content-type'] ?? '').startsWith('application/json')) return json(res, 415, { error: 'type' });
   }
   const url = new URL(req.url, BASE);
-  if (url.pathname === '/__vl') return json(res, 200, { app: APP, pid: process.pid, code: CODE });
+  if (url.pathname === '/__vl') return json(res, 200, { app: APP, pid: process.pid, code: CODE, gracefulStop: true });
   // 页面用的几个开源库（Markdown、清理 HTML、公式），放在本机，不从网上取
   if (url.pathname.startsWith('/_vendor/') && req.method === 'GET') return sendVendor(res, url.pathname.slice(9));
+  if (url.pathname.startsWith('/_ui/') && req.method === 'GET') return sendUI(res, url.pathname);
   const parts = url.pathname.split('/').filter(Boolean);
 
   // 首页：学过的项目，和开新项目的输入框
@@ -295,9 +319,11 @@ async function prepareTopic(dir, q) {
     topic.brief = s(out.brief, 12000) || topic.brief;
     if (Array.isArray(out.starters)) topic.starters = out.starters.map((x) => s(x, 200)).filter(Boolean).slice(0, 4);
     if (Array.isArray(out.sources)) {
-      topic.sources = out.sources
-        .map((x) => ({ ...(s(x?.url, 500) ? { url: s(x.url, 500) } : {}), ...(s(x?.path, 500) ? { path: s(x.path, 500) } : {}), note: s(x?.note, 300) }))
+      const found = out.sources
+        .map((x) => ({ ...(s(x?.url, 500) ? { url: s(x.url, 500) } : {}), ...(!USE_CODEX && s(x?.path, 500) ? { path: s(x.path, 500) } : {}), note: s(x?.note, 300) }))
         .filter((x) => x.url || x.path).slice(0, 8);
+      const local = USE_CODEX && Array.isArray(topic.sources) ? topic.sources.filter((source) => source?.path) : [];
+      topic.sources = [...local, ...found];
     }
   } else console.error(new Date().toISOString(), '开题没拿到 JSON', path.basename(dir), r.error || '', String(r.message || r.text || '').slice(0, 300));
   delete topic.preparing;
@@ -378,6 +404,20 @@ function filePath(dir, name) {
 
 // ---------- 页面用的开源库：vendor/ 下的文件 ----------
 const VENDOR_TYPES = { '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.woff2': 'font/woff2' };
+const UI_FILES = new Map([
+  ['/_ui/app.css', ['ui/app.css', VENDOR_TYPES['.css']]],
+  ['/_ui/app-motion.js', ['ui/app-motion.js', VENDOR_TYPES['.js']]],
+  ['/_ui/icon.svg', ['mac/icon.svg', 'image/svg+xml']],
+]);
+function sendUI(res, name) {
+  const asset = UI_FILES.get(name);
+  if (!asset) return json(res, 404, { error: 'not_found' });
+  const [file, type] = asset;
+  const content = fs.readFileSync(path.join(HERE, file));
+  res.writeHead(200, { 'Content-Type': type, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
+  res.end(content);
+}
+
 function sendVendor(res, rel) {
   const base = path.join(HERE, 'vendor');
   const f = path.resolve(base, rel);
@@ -441,15 +481,15 @@ async function ask(req, res, dir) {
   if (body === undefined) return;
   const turns = Array.isArray(body?.turns) ? body.turns.filter((t) => t && typeof t.content === 'string') : [];
   if (!turns.length) return json(res, 400, { error: 'turns' });
-  const useTools = body.tools !== false;
-  if (useTools) fs.mkdirSync(path.join(dir, 'files'), { recursive: true });
+  const tools = body.tools === false ? 'none' : body.preview === true ? 'research' : 'learn';
+  if (tools === 'learn') fs.mkdirSync(path.join(dir, 'files'), { recursive: true });
 
   res.writeHead(200, { 'Content-Type': 'application/x-ndjson; charset=utf-8', 'Cache-Control': 'no-store' });
   const send = (o) => { if (!res.destroyed && !res.writableEnded) res.write(JSON.stringify(o) + '\n'); };
   const run = runAgent({
     prompt: flatten(turns),
     cwd: dir,
-    tools: useTools ? 'learn' : 'none',
+    tools,
     onDelta: (d) => send({ delta: d }),
     // 它去查资料了：告诉页面在查什么；之前说的话作废，回答以查完之后的为准
     onStatus: (s) => send({ status: s, reset: true }),
@@ -497,9 +537,9 @@ function sourceDirs(cwd) {
 const SESSION_ENV = ['CLAUDECODE', 'CLAUDE_CODE_ENTRYPOINT', 'CLAUDE_CODE_SESSION_ID', 'CLAUDE_CODE_CHILD_SESSION', 'CLAUDE_CODE_SESSION_ATTENDED', 'CLAUDE_CODE_MESSAGING_SOCKET', 'CLAUDE_CODE_MESSAGING_TOKEN', 'CLAUDE_CODE_EXECPATH', 'CLAUDE_PID', 'CLAUDE_EFFORT'];
 
 // 每个项目正在跑的 AI（开题、回答），删项目时先停掉
-const RUNS = new Map();
 function runAgent(opts) {
-  const run = startAgent(opts);
+  const sources = readJson(path.join(opts.cwd, 'topic.json'))?.sources;
+  const run = USE_CODEX ? startCodex({ ...opts, sources: Array.isArray(sources) ? sources : [], readAnywhere: settings().readAnywhere === true }) : startAgent(opts);
   const set = RUNS.get(opts.cwd) ?? new Set();
   RUNS.set(opts.cwd, set.add(run));
   run.done.then(() => { set.delete(run); if (!set.size && RUNS.get(opts.cwd) === set) RUNS.delete(opts.cwd); });

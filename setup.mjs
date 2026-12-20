@@ -11,6 +11,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { setupWindows } from './windows/setup.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const NAME = 'Vibe Learning';
@@ -21,8 +22,12 @@ const DESKTOP = process.env.VIBE_LEARNING_DESKTOP || path.join(os.homedir(), 'De
 const APP = path.join(APP_DIR, NAME + '.app');
 const notes = [];
 
+if (process.platform === 'win32') {
+  try { setupWindows(); process.exit(0); }
+  catch (e) { console.error(e.message); process.exit(1); }
+}
 if (process.platform !== 'darwin') {
-  console.error('Vibe Learning 目前只支持 Mac。');
+  console.error('安装程序支持 Windows 和 macOS。');
   process.exit(1);
 }
 
